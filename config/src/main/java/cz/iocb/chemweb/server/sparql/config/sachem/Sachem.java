@@ -175,7 +175,7 @@ public abstract class Sachem
      * {@code idsm} schema.
      *
      * @param config the configuration
-     * @param index the name of the SACHEM index
+     * @param index the name of the dataset whose SACHEM index is searched (or the name of an index itself)
      * @param compoundClass the name of the IRI class of the compounds
      * @param compoundFields the result columns of the compounds
      */
@@ -190,7 +190,7 @@ public abstract class Sachem
      * Adds the search procedures over an index to the configuration.
      *
      * @param config the configuration
-     * @param index the name of the SACHEM index
+     * @param index the name of the dataset whose SACHEM index is searched (or the name of an index itself)
      * @param schema the schema of the stub functions evaluating the searches
      * @param compoundClass the name of the IRI class of the compounds
      * @param compoundFields the result columns of the compounds

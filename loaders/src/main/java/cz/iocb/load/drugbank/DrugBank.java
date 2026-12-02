@@ -110,7 +110,7 @@ public class DrugBank extends Updater
             checkFiles("drugbank");
             checkProblems();
 
-            syncIndex("drugbank", true);
+            checkSachemIndex("drugbank.compounds");
             commit();
         }
         catch(Throwable e)

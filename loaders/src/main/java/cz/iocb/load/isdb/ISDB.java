@@ -391,7 +391,7 @@ public final class ISDB extends Updater
             checkFiles("isdb", "record\\.json");
             checkProblems();
 
-            syncIndex("isdb", true);
+            checkSachemIndex("isdb.compounds");
 
             try(Statement statement = connection.createStatement())
             {

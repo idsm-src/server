@@ -179,7 +179,7 @@ public class PubChemRDF extends Updater
 
     /**
      * Runs the load of PubChem. It records the counts of the substances, compounds and bioassays and the versions of
-     * the parts, checks that no file of the dump has been left out, synchronizes the Sachem index of the compounds and
+     * the parts, checks that no file of the dump has been left out, reports on the Sachem index of the compounds and
      * commits; any problem fails the load with exit status 1.
      *
      * @param args the command-line arguments (ignored)
@@ -290,7 +290,7 @@ public class PubChemRDF extends Updater
             MissingEntities.printSummary();
             checkProblems();
 
-            syncIndex("pubchem", false);
+            checkSachemIndex("pubchem.compound_molfiles");
             commit();
         }
         catch(Throwable e)

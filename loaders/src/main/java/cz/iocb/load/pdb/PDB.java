@@ -147,7 +147,7 @@ public final class PDB extends Updater
             checkFiles("pdb");
             checkProblems();
 
-            syncIndex("pdb", true);
+            checkSachemIndex("pdb.compounds");
             commit();
         }
         catch(Throwable e)

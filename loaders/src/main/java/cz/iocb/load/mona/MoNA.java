@@ -1535,7 +1535,7 @@ public class MoNA extends Updater
         checkFiles("mona");
         checkProblems();
 
-        syncIndex("mona", true);
+        checkSachemIndex("mona.compound_structures");
 
         try(Statement statement = connection.createStatement())
         {

@@ -262,7 +262,7 @@ public class Wikidata extends Updater
             checkFiles("wikidata");
             checkProblems();
 
-            syncIndex("wikidata", true);
+            checkSachemIndex("wikidata.compound_structures");
             commit();
         }
         catch(Throwable e)

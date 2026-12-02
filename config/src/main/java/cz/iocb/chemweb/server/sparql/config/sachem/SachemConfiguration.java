@@ -25,7 +25,8 @@ public class SachemConfiguration extends SparqlDatabaseOptimisedConfiguration
      * @param service the service IRI
      * @param connectionPool the connection pool of the database
      * @param schema the database schema
-     * @param index the name of the SACHEM index of the dataset, also the prefix of the names of its IRI classes
+     * @param index the name of the dataset, by which the search functions find the SACHEM index of its structures,
+     *            also the prefix of the names of its IRI classes
      * @param entity the name of the IRI class of the compounds within the index
      * @param iriPrefix the IRI prefix of the compounds, followed by their numeric ids
      * @param idLength the length the ids are zero-padded to in the IRIs, 0 for unpadded ids
@@ -63,7 +64,7 @@ public class SachemConfiguration extends SparqlDatabaseOptimisedConfiguration
     /**
      * Adds the resource classes of the configuration.
      *
-     * @param index the name of the SACHEM index
+     * @param index the name of the dataset of the SACHEM index
      * @param compound the name of the IRI class of the compounds
      * @param iriPrefix the IRI prefix of the compounds
      * @param idLength the length the ids are zero-padded to
@@ -80,7 +81,7 @@ public class SachemConfiguration extends SparqlDatabaseOptimisedConfiguration
     /**
      * Adds the quad mappings of the molfiles.
      *
-     * @param index the name of the SACHEM index
+     * @param index the name of the dataset of the SACHEM index
      * @param compound the name of the IRI class of the compounds
      * @param table the table of the molfiles
      * @param idColumn the column of the compound ids in the table
@@ -97,7 +98,7 @@ public class SachemConfiguration extends SparqlDatabaseOptimisedConfiguration
     /**
      * Adds the SACHEM search procedures over the index.
      *
-     * @param index the name of the SACHEM index
+     * @param index the name of the dataset of the SACHEM index
      * @param compound the name of the IRI class of the compounds
      */
     private void addProcedures(String index, String compound)

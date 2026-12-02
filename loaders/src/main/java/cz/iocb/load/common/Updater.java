@@ -24,6 +24,7 @@ import java.sql.Statement;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -972,6 +973,11 @@ public class Updater
      */
     private static final boolean dryRun = false;
 
+    /**
+     * Tables of structures that the load has changed, which are vacuumed after the commit.
+     */
+    private static final Set<String> vacuumed = new LinkedHashSet<>();
+
 
     /**
      * Creates the updater.
@@ -1599,18 +1605,19 @@ public class Updater
 
 
     /**
-     * Updates the Sachem index of the given name according to the audited changes of its table: removes the stale
-     * versions of the index and synchronises it. The cleanup has to precede the synchronisation, because after it the
-     * cleanup would delete the previous version although the new one is not committed yet. Prints the size of the index
-     * and reports the molecules that the indexer has rejected meanwhile as warnings. An index that is not registered
-     * yet is left out: the first load fills its table without the audit trigger, and the index is registered and built
-     * from the whole table after the load (sachem.sql of the dbfinish step).
+     * Reports on the Sachem index of a table of structures that the load has changed. The index is one of the access
+     * method of Sachem, which follows the changes of its table by itself: the rows written by the load get into the
+     * index when the load commits, at the latest, and no call has to synchronise it. Asking the index for its size
+     * puts them there at once, so the method prints the size and reports the structures of this load that the index
+     * has refused, or has indexed with a warning, as warnings. A table that the load has changed is vacuumed after the
+     * commit (see {@link #commit()}), because the index answers a search by itself only while the visibility map
+     * vouches for the whole table. A table without the index is left out: the first load fills the table, and the
+     * index is built from the whole table after the load (sachem.sql of the dbfinish step).
      *
-     * @param index the name of the index
-     * @param optimize whether the synchronisation optimizes the index
+     * @param table the qualified name of the table of the structures
      * @throws SQLException if a database error occurs
      */
-    protected static void syncIndex(String index, boolean optimize) throws SQLException
+    protected static void checkSachemIndex(String table) throws SQLException
     {
         if(Problems.hasErrors())
             throw new IllegalStateException("incomplete data cannot be indexed");
@@ -1618,51 +1625,32 @@ public class Updater
         if(dryRun)
             return;
 
-        try(PreparedStatement statement = connection
-                .prepareStatement("select 1 from sachem.configuration where index_name = ?"))
+        String index = null;
+
+        try(PreparedStatement statement = connection.prepareStatement("""
+                select i.indexrelid::regclass::text from pg_index i, pg_class c, pg_am a \
+                where i.indrelid = ?::regclass and c.oid = i.indexrelid and a.oid = c.relam and a.amname = 'sachem' \
+                and i.indisvalid"""))
         {
-            statement.setString(1, index);
+            statement.setString(1, table);
 
             try(ResultSet result = statement.executeQuery())
             {
-                if(!result.next())
-                {
-                    System.out.println("sachem index " + index + " not registered yet, it is built after the load");
-                    System.out.println();
-                    return;
-                }
+                if(result.next())
+                    index = result.getString(1);
             }
         }
 
-        System.out.println("sync sachem index " + index + " ...");
+        if(index == null)
+        {
+            System.out.println("sachem index of " + table + " not built yet, it is built after the load");
+            System.out.println();
+            return;
+        }
+
+        System.out.println("check sachem index " + index + " ...");
 
         long time = System.currentTimeMillis();
-        int lastError = 0;
-
-        try(PreparedStatement statement = connection.prepareStatement("select coalesce(max(e.id), 0) "
-                + "from sachem.compound_errors e, sachem.configuration c where e.index = c.id and c.index_name = ?"))
-        {
-            statement.setString(1, index);
-
-            try(ResultSet result = statement.executeQuery())
-            {
-                result.next();
-                lastError = result.getInt(1);
-            }
-        }
-
-        try(PreparedStatement statement = connection.prepareStatement("select sachem.cleanup(?)"))
-        {
-            statement.setString(1, index);
-            statement.execute();
-        }
-
-        try(PreparedStatement statement = connection.prepareStatement("select sachem.sync_data(?, false, ?)"))
-        {
-            statement.setString(1, index);
-            statement.setBoolean(2, optimize);
-            statement.execute();
-        }
 
         try(PreparedStatement statement = connection.prepareStatement("select sachem.index_size(?)"))
         {
@@ -1676,23 +1664,34 @@ public class Updater
             }
         }
 
-        try(PreparedStatement statement = connection.prepareStatement("""
-                select e.compound, e.message \
-                from sachem.compound_errors e, sachem.configuration c where e.index = c.id and c.index_name = ? \
-                and e.id > ? order by e.id"""))
+        // the rows that this transaction has written are those that the load has added or changed
+        try(PreparedStatement statement = connection.prepareStatement("select m.compound, m.message from "
+                + "sachem.index_messages(?) m, " + table + " t where t.ctid = m.address and "
+                + "t.xmin = pg_current_xact_id_if_assigned()::xid order by m.compound"))
         {
             statement.setString(1, index);
-            statement.setInt(2, lastError);
 
             try(ResultSet result = statement.executeQuery())
             {
-                int errors = 0;
+                int messages = 0;
 
-                for(; result.next(); errors++)
+                for(; result.next(); messages++)
                     Problems.warning("structure refused by Sachem", result.getInt(1) + ": " + result.getString(2));
 
-                if(errors > 0)
-                    System.out.println("  sachem.compound_errors -> count: " + errors);
+                if(messages > 0)
+                    System.out.println("  sachem.index_messages -> count: " + messages);
+            }
+        }
+
+        try(PreparedStatement statement = connection.prepareStatement(
+                "select n_tup_ins + n_tup_upd + n_tup_del from pg_stat_xact_all_tables where relid = ?::regclass"))
+        {
+            statement.setString(1, table);
+
+            try(ResultSet result = statement.executeQuery())
+            {
+                if(result.next() && result.getLong(1) > 0)
+                    vacuumed.add(table);
             }
         }
 
@@ -1701,7 +1700,10 @@ public class Updater
 
 
     /**
-     * Commits the loaded data; incomplete data, i.e. data with a reported error, are refused.
+     * Commits the loaded data; incomplete data, i.e. data with a reported error, are refused. The tables of structures
+     * that the load has changed (see {@link #checkSachemIndex}) are vacuumed then, also in their indexes: the rows that
+     * the load has replaced or removed are cleaned up at once, so that the visibility map vouches for the whole tables
+     * again. A vacuum that fails is reported, but the data stay committed.
      *
      * @throws SQLException if a database error occurs
      */
@@ -1715,6 +1717,29 @@ public class Updater
 
         if(!connection.getAutoCommit())
             connection.commit();
+
+        if(!vacuumed.isEmpty())
+        {
+            connection.setAutoCommit(true);
+
+            for(String table : vacuumed)
+            {
+                long time = System.currentTimeMillis();
+                String command = "vacuum (index_cleanup on, analyze) " + table;
+
+                try(Statement statement = connection.createStatement())
+                {
+                    statement.execute(command);
+                    System.out.println(command + " / time: " + ((System.currentTimeMillis() - time) / 6000 / 10.0));
+                }
+                catch(SQLException e)
+                {
+                    System.out.println(command + " has failed: " + e.getMessage());
+                }
+            }
+
+            System.out.println();
+        }
 
         connection.close();
     }

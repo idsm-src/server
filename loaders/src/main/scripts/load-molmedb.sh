@@ -67,3 +67,8 @@ then
     echo "the load has failed, its data have been rolled back"
     exit 1
 fi
+
+# the rows that the load has replaced or removed are cleaned up at once, also in the indexes, so that the visibility
+# map vouches for the whole table again, which lets the Sachem index answer the searches by itself
+psql -v ON_ERROR_STOP=on --echo-errors --host="$host" --port="$port" --dbname="$dbname" --username="$user" \
+        -c "vacuum (index_cleanup on, analyze) molmedb.substances"

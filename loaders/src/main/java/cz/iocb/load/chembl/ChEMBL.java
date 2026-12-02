@@ -284,7 +284,7 @@ public class ChEMBL extends Updater
             MissingEntities.printSummary();
             checkProblems();
 
-            syncIndex("chembl", true);
+            checkSachemIndex("chembl.molecule_molfiles");
             commit();
         }
         catch(Throwable e)

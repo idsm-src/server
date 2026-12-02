@@ -922,31 +922,30 @@ $$;
 
 --- sachem index ---
 
-create temporary table pg_temp.sachem_errors on commit drop as
-select coalesce(max(errors.id), 0) as last
-from sachem.compound_errors as errors, sachem.configuration as configuration
-where errors.index = configuration.id and configuration.index_name = 'molmedb';
+-- The index of the access method follows the changes of its table by itself: the rows that this load has written get
+-- into the index when the load commits, at the latest. Reading what the index says about its molecules puts them
+-- there at once, so the structures of this load that the index refuses, or indexes with a warning, are reported here.
+-- An index that does not exist yet is left out: molmedb-dbfinish builds it from the whole table after the first load.
+select 'sachem index of molmedb.substances not built yet, it is built after the load'
+where to_regclass('molmedb.substances__canonical_smiles__sachem') is null;
 
--- an index that is not registered yet is left out: the first load fills the table without the audit trigger, and
--- molmedb-dbfinish registers the index and builds it from the whole table
-select 'sachem index molmedb not registered yet, it is built after the load'
-where not exists (select 1 from sachem.configuration where index_name = 'molmedb');
+create temporary table pg_temp.sachem_messages (compound integer, message varchar) on commit drop;
 
 do $$
 begin
-    if exists (select 1 from sachem.configuration where index_name = 'molmedb') then
-        perform sachem.cleanup('molmedb');
-        perform sachem.sync_data('molmedb', false, true);
+    if to_regclass('molmedb.substances__canonical_smiles__sachem') is not null then
+        insert into pg_temp.sachem_messages
+        select messages.compound, messages.message
+        from sachem.index_messages('molmedb.substances__canonical_smiles__sachem') as messages,
+            molmedb.substances as substances
+        where substances.ctid = messages.address and substances.xmin = pg_current_xact_id_if_assigned()::xid;
     end if;
 end
 $$;
 
--- the structures that the index refuses are reported as warnings
 with refused as
 (
-    select errors.compound, errors.message, row_number() over (order by errors.id) as n
-    from sachem.compound_errors as errors, sachem.configuration as configuration, pg_temp.sachem_errors as start
-    where errors.index = configuration.id and configuration.index_name = 'molmedb' and errors.id > start.last
+    select compound, message, row_number() over (order by compound) as n from pg_temp.sachem_messages
 )
 select line from
 (
@@ -954,6 +953,6 @@ select line from
     union all
     select 11, '    warning: structure refused by Sachem: further occurrences are only counted' from refused having count(*) > 10
     union all
-    select 12, '  sachem.compound_errors -> count: ' || count(*) from refused having count(*) > 0
+    select 12, '  sachem.index_messages -> count: ' || count(*) from refused having count(*) > 0
 ) as lines
 order by n;

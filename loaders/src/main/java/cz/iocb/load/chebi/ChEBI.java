@@ -1265,7 +1265,7 @@ public class ChEBI extends Updater
             MissingEntities.printSummary();
             checkProblems();
 
-            syncIndex("chebi", true);
+            checkSachemIndex("chebi.class_molfiles");
             commit();
         }
         catch(Throwable e)

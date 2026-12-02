@@ -1,2 +1,8 @@
-select sachem.add_index('molmedb', 'molmedb', 'substances', 'id', 'canonical_smiles', 16, 16, 100000, 0);
-select sachem.sync_data('molmedb', false, true);
+-- the Sachem index of the structures, which follows the changes of the table by itself
+create index substances__canonical_smiles__sachem on molmedb.substances using sachem (canonical_smiles) include (id)
+    with (threads = 16, segments = 16, buffer_size = 1024);
+
+-- a search is answered from the index alone while the visibility map vouches for the whole table, so a vacuum must
+-- not leave the pages with removed rows out of the map by skipping the indexes, and the map is filled at once
+alter table molmedb.substances set (vacuum_index_cleanup = on);
+vacuum (analyze) molmedb.substances;
