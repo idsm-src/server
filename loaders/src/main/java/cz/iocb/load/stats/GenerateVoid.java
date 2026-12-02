@@ -757,9 +757,17 @@ public class GenerateVoid extends Updater
     private static PriorityThreadPoolExecutor sqlService;
 
     /**
-     * Request translating the count queries.
+     * Request translating the count queries. A request serves one thread at a time (it reads the statistics of the
+     * tables by a single statement of its connection and keeps its caches in plain maps), whereas the main thread and
+     * the tasks computing the statistics translate concurrently, so every use of the request after the first task has
+     * been submitted holds {@link #requestLock}.
      */
     private static Request request;
+
+    /**
+     * Lock of the uses of {@link #request} by the main thread and by the tasks computing the statistics.
+     */
+    private static final Object requestLock = new Object();
 
     /**
      * Number of the submitted tasks computing the statistics.
@@ -1164,8 +1172,8 @@ public class GenerateVoid extends Updater
             {
                 for(SqlIntercode sx : s.getValue())
                 {
-                    SqlIntercode iriPart = SqlJoin.join(request, sx, iriGraphs.getOrDefault(s.getKey(), empty));
-                    SqlIntercode litPart = SqlJoin.join(request, sx, litGraphs.getOrDefault(s.getKey(), empty));
+                    SqlIntercode iriPart = join(sx, iriGraphs.getOrDefault(s.getKey(), empty));
+                    SqlIntercode litPart = join(sx, litGraphs.getOrDefault(s.getKey(), empty));
 
                     sumbitTask(newClassPartitionStats, cache1, iriPart, litPart, List.of(varSC),
                             r -> new Resource(r.getShort(2), r.getInt(3)), t -> new ClassInGraph(s.getKey(), t), true);
@@ -1174,10 +1182,8 @@ public class GenerateVoid extends Updater
 
             for(Entry<ClassInGraph, SqlIntercode> s : subjectClasses.entrySet())
             {
-                SqlIntercode iriPart = SqlJoin.join(request, s.getValue(),
-                        iriGraphs.getOrDefault(s.getKey().graph(), empty));
-                SqlIntercode litPart = SqlJoin.join(request, s.getValue(),
-                        litGraphs.getOrDefault(s.getKey().graph(), empty));
+                SqlIntercode iriPart = join(s.getValue(), iriGraphs.getOrDefault(s.getKey().graph(), empty));
+                SqlIntercode litPart = join(s.getValue(), litGraphs.getOrDefault(s.getKey().graph(), empty));
 
                 sumbitTask(newClassPartitionStats, cache0, iriPart, litPart, s.getKey(), true);
             }
@@ -1198,8 +1204,8 @@ public class GenerateVoid extends Updater
                     for(Resource p : predicates.get(s.getKey()))
                     {
                         PropertyInGraph key = new PropertyInGraph(s.getKey(), p);
-                        SqlIntercode iriPart = SqlJoin.join(request, sx, iriProperties.getOrDefault(key, empty));
-                        SqlIntercode litPart = SqlJoin.join(request, sx, litProperties.getOrDefault(key, empty));
+                        SqlIntercode iriPart = join(sx, iriProperties.getOrDefault(key, empty));
+                        SqlIntercode litPart = join(sx, litProperties.getOrDefault(key, empty));
 
                         sumbitTask(newClassPropertyPartitionStats, cache1, iriPart, litPart, List.of(varSC),
                                 r -> new Resource(r.getShort(2), r.getInt(3)),
@@ -1213,8 +1219,8 @@ public class GenerateVoid extends Updater
                 for(Resource p : predicates.get(s.getKey().graph()))
                 {
                     PropertyInGraph key = new PropertyInGraph(s.getKey().graph(), p);
-                    SqlIntercode iriPart = SqlJoin.join(request, s.getValue(), iriProperties.getOrDefault(key, empty));
-                    SqlIntercode litPart = SqlJoin.join(request, s.getValue(), litProperties.getOrDefault(key, empty));
+                    SqlIntercode iriPart = join(s.getValue(), iriProperties.getOrDefault(key, empty));
+                    SqlIntercode litPart = join(s.getValue(), litProperties.getOrDefault(key, empty));
 
                     sumbitTask(newClassPropertyPartitionStats, cache0, iriPart, litPart,
                             new ClassAndPropertyInGraph(s.getKey().graph(), s.getKey().resource(), p), false);
@@ -1261,7 +1267,7 @@ public class GenerateVoid extends Updater
 
                         for(SqlIntercode sx : s.getValue())
                         {
-                            SqlIntercode sp = SqlJoin.join(request, sx, px.getValue());
+                            SqlIntercode sp = join(sx, px.getValue());
 
                             sumbitTask(newDatatypeLinksetStats, cache1, empty, sp, List.of(varSC),
                                     r -> new Resource(r.getShort(2), r.getInt(3)),
@@ -1282,7 +1288,7 @@ public class GenerateVoid extends Updater
                         if(!p.getKey().graph.equals(s.getKey().graph()))
                             continue;
 
-                        SqlIntercode sp = SqlJoin.join(request, s.getValue(), px.getValue());
+                        SqlIntercode sp = join(s.getValue(), px.getValue());
 
                         sumbitTask(newDatatypeLinksetStats, cache0, empty, sp,
                                 new PropertyFromClassToDatatype(p.getKey(), s.getKey(), px.getKey()), false);
@@ -1306,8 +1312,7 @@ public class GenerateVoid extends Updater
                 {
                     for(SqlIntercode sx : s.getValue())
                     {
-                        SqlIntercode sp = SqlJoin.join(request, sx, p.getValue()).optimize(request, Scope.TOP,
-                                restrictions, false, false);
+                        SqlIntercode sp = joinOptimized(sx, p.getValue(), restrictions);
 
                         if(sp == SqlNoSolution.get())
                             continue;
@@ -1316,7 +1321,7 @@ public class GenerateVoid extends Updater
                         {
                             for(SqlIntercode ox : o.getValue())
                             {
-                                SqlIntercode spo = SqlJoin.join(request, sp, ox);
+                                SqlIntercode spo = join(sp, ox);
 
                                 sumbitTask(newClassLinksetStats, cache2, spo, empty, List.of(varSC, varOC),
                                         r -> new ResourcePair(r.getShort(2), r.getInt(3), r.getShort(4), r.getInt(5)),
@@ -1334,8 +1339,7 @@ public class GenerateVoid extends Updater
             {
                 for(Entry<ClassInGraph, SqlIntercode> s : subjectClasses.entrySet())
                 {
-                    SqlIntercode sp = SqlJoin.join(request, s.getValue(), p.getValue()).optimize(request, Scope.TOP,
-                            restrictions, false, false);
+                    SqlIntercode sp = joinOptimized(s.getValue(), p.getValue(), restrictions);
 
                     if(sp == SqlNoSolution.get())
                         continue;
@@ -1345,7 +1349,7 @@ public class GenerateVoid extends Updater
                         for(SqlIntercode ox : o.getValue())
                         {
                             {
-                                SqlIntercode spo = SqlJoin.join(request, sp, ox);
+                                SqlIntercode spo = join(sp, ox);
 
                                 sumbitTask(newClassLinksetStats, cache1, spo, empty, List.of(varOC),
                                         r -> new Resource(r.getShort(2), r.getInt(3)),
@@ -1364,15 +1368,14 @@ public class GenerateVoid extends Updater
                 {
                     for(SqlIntercode sx : s.getValue())
                     {
-                        SqlIntercode sp = SqlJoin.join(request, sx, p.getValue()).optimize(request, Scope.TOP,
-                                restrictions, false, false);
+                        SqlIntercode sp = joinOptimized(sx, p.getValue(), restrictions);
 
                         if(sp == SqlNoSolution.get())
                             continue;
 
                         for(Entry<ClassInGraph, SqlIntercode> o : objectClasses.entrySet())
                         {
-                            SqlIntercode spo = SqlJoin.join(request, sp, o.getValue());
+                            SqlIntercode spo = join(sp, o.getValue());
 
                             sumbitTask(newClassLinksetStats, cache1, spo, empty, List.of(varSC),
                                     r -> new Resource(r.getShort(2), r.getInt(3)),
@@ -1388,15 +1391,14 @@ public class GenerateVoid extends Updater
             {
                 for(Entry<ClassInGraph, SqlIntercode> s : subjectClasses.entrySet())
                 {
-                    SqlIntercode sp = SqlJoin.join(request, s.getValue(), p.getValue()).optimize(request, Scope.TOP,
-                            restrictions, false, false);
+                    SqlIntercode sp = joinOptimized(s.getValue(), p.getValue(), restrictions);
 
                     if(sp == SqlNoSolution.get())
                         continue;
 
                     for(Entry<ClassInGraph, SqlIntercode> o : objectClasses.entrySet())
                     {
-                        SqlIntercode spo = SqlJoin.join(request, sp, o.getValue());
+                        SqlIntercode spo = join(sp, o.getValue());
 
                         sumbitTask(newClassLinksetStats, cache0, spo, empty,
                                 new PropertyFromClassToClass(p.getKey(), s.getKey(), o.getKey()), false);
@@ -1568,6 +1570,41 @@ public class GenerateVoid extends Updater
 
 
     /**
+     * Joins the code of two patterns by the request shared with the tasks computing the statistics (see
+     * {@link #request}).
+     *
+     * @param left the code of the first pattern
+     * @param right the code of the second pattern
+     * @return the code of the join
+     */
+    private static SqlIntercode join(SqlIntercode left, SqlIntercode right)
+    {
+        synchronized(requestLock)
+        {
+            return SqlJoin.join(request, left, right);
+        }
+    }
+
+
+    /**
+     * Joins the code of two patterns and optimizes the join by the request shared with the tasks computing the
+     * statistics (see {@link #request}).
+     *
+     * @param left the code of the first pattern
+     * @param right the code of the second pattern
+     * @param restrictions the restrictions of the join
+     * @return the optimized code of the join
+     */
+    private static SqlIntercode joinOptimized(SqlIntercode left, SqlIntercode right, Restrictions restrictions)
+    {
+        synchronized(requestLock)
+        {
+            return SqlJoin.join(request, left, right).optimize(request, Scope.TOP, restrictions, false, false);
+        }
+    }
+
+
+    /**
      * Submits the task computing the statistics of all the triples under one key.
      *
      * @param <T> the type of the group keys of the cached queries
@@ -1639,7 +1676,12 @@ public class GenerateVoid extends Updater
     {
         try
         {
-            SqlIntercode imcode = SqlUnion.union(request, List.of(iriPart, litPart));
+            SqlIntercode imcode;
+
+            synchronized(requestLock)
+            {
+                imcode = SqlUnion.union(request, List.of(iriPart, litPart));
+            }
 
             FutureWrapper<HashMap<K, Long>> ftriples = computeCount(cache, imcode, v, fres, keyget, 3);
 
@@ -1710,20 +1752,22 @@ public class GenerateVoid extends Updater
         vars.add(varCount);
         vars.addAll(v);
 
-        imcode = imcode.optimize(request, Scope.TOP, new Restrictions(groupBy), false, false);
-
-        if(imcode == SqlNoSolution.get())
-            return () -> new HashMap<>();
-
-
         List<Future<Map<T, Long>>> futures = new ArrayList<>();
 
-        for(SqlIntercode branch : imcode instanceof SqlUnion union ? union.getChilds() : List.of(imcode))
+        synchronized(requestLock)
         {
-            String sql = getSqlQuery(branch, groupBy, null, vars);
+            imcode = imcode.optimize(request, Scope.TOP, new Restrictions(groupBy), false, false);
 
-            if(sql != null)
-                futures.add(getCountMap(sql, false, cache, fres, priority));
+            if(imcode == SqlNoSolution.get())
+                return () -> new HashMap<>();
+
+            for(SqlIntercode branch : imcode instanceof SqlUnion union ? union.getChilds() : List.of(imcode))
+            {
+                String sql = getSqlQuery(branch, groupBy, null, vars);
+
+                if(sql != null)
+                    futures.add(getCountMap(sql, false, cache, fres, priority));
+            }
         }
 
         return new FutureWrapper<>()
@@ -1789,20 +1833,22 @@ public class GenerateVoid extends Updater
         Restrictions restrictions = new Restrictions(v);
         restrictions.add(what);
 
-        imcode = imcode.optimize(request, Scope.TOP, restrictions, true, false);
-
-        if(imcode == SqlNoSolution.get())
-            return (() -> new HashMap<>());
-
-
         List<Future<Map<T, Long>>> futures = new ArrayList<>();
 
-        for(SqlIntercode branch : splitImCode(imcode, what))
+        synchronized(requestLock)
         {
-            String sql = getSqlQuery(branch, groupBy, what, vars);
+            imcode = imcode.optimize(request, Scope.TOP, restrictions, true, false);
 
-            if(sql != null)
-                futures.add(getCountMap(sql, isCountDistinct(branch, what), cache, fres, priority));
+            if(imcode == SqlNoSolution.get())
+                return (() -> new HashMap<>());
+
+            for(SqlIntercode branch : splitImCode(imcode, what))
+            {
+                String sql = getSqlQuery(branch, groupBy, what, vars);
+
+                if(sql != null)
+                    futures.add(getCountMap(sql, isCountDistinct(branch, what), cache, fres, priority));
+            }
         }
 
         return new FutureWrapper<>()
