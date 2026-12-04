@@ -187,7 +187,10 @@ public abstract class Sachem
 
 
     /**
-     * Adds the search procedures over an index to the configuration.
+     * Adds the search procedures over an index to the configuration. The searches that give the compounds alone are
+     * evaluated by the scan functions ({@code substructure_scan_stub}, {@code similarity_scan_stub}), which the planner
+     * of the database takes for conditions on the tables of the structures served by the SACHEM indexes; those that
+     * give the scores as well by the stub functions calling the search functions of SACHEM.
      *
      * @param config the configuration
      * @param index the name of the dataset whose SACHEM index is searched (or the name of an index itself)
@@ -204,7 +207,7 @@ public abstract class Sachem
 
         /* sachem:exactSearch */
         ProcedureDefinition exactsearch = new ProcedureDefinition(sachem + "exactSearch",
-                new Function(schema, "substructure_search_stub"));
+                new Function(schema, "substructure_scan_stub"));
 
         exactsearch
                 .addParameter(new ParameterDefinition("#index", xsdString, new LiteralNode(index, xsdStringTypeNode)));
@@ -238,7 +241,7 @@ public abstract class Sachem
 
         /* sachem:substructureSearch */
         ProcedureDefinition subsearch = new ProcedureDefinition(sachem + "substructureSearch",
-                new Function(schema, "substructure_search_stub"));
+                new Function(schema, "substructure_scan_stub"));
 
         subsearch.addParameter(new ParameterDefinition("#index", xsdString, new LiteralNode(index, xsdStringTypeNode)));
         subsearch.addParameter(new ParameterDefinition(sachem + "query", xsdString, null));
@@ -332,7 +335,7 @@ public abstract class Sachem
 
         /* sachem:similarCompoundSearch */
         ProcedureDefinition simcmpsearch = new ProcedureDefinition(sachem + "similarCompoundSearch",
-                new Function(schema, "similarity_search_stub"));
+                new Function(schema, "similarity_scan_stub"));
 
         simcmpsearch
                 .addParameter(new ParameterDefinition("#index", xsdString, new LiteralNode(index, xsdStringTypeNode)));
@@ -393,7 +396,9 @@ public abstract class Sachem
     /**
      * Adds the search procedures over the indexes of all datasets to the configuration. The functions take the names of
      * the result columns of the datasets whose compounds a query can use as their first parameter and search the
-     * indexes of these datasets only (see {@link #searchIndexesOf}).
+     * indexes of these datasets only (see {@link #searchIndexesOf}). The searches that give the compounds alone are
+     * evaluated by the scan functions ({@code substructure_scan_all}, {@code similarity_scan_all}), which the planner
+     * of the database takes for conditions on the tables of the structures served by the SACHEM indexes.
      *
      * @param config the configuration
      * @param schema the schema of the functions evaluating the searches
@@ -407,7 +412,7 @@ public abstract class Sachem
 
         /* sachem:exactSearch */
         ProcedureDefinition exactsearch = new ProcedureDefinition(sachem + "exactSearch",
-                new Function(schema, "substructure_search_all"));
+                new Function(schema, "substructure_scan_all"));
 
         exactsearch.addParameter(new ParameterDefinition(sachem + "query", xsdString, null));
         exactsearch.addParameter(new ParameterDefinition(sachem + "searchMode", config.getIriClass("search_mode"),
@@ -440,7 +445,7 @@ public abstract class Sachem
 
         /* sachem:substructureSearch */
         ProcedureDefinition subsearch = new ProcedureDefinition(sachem + "substructureSearch",
-                new Function(schema, "substructure_search_all"));
+                new Function(schema, "substructure_scan_all"));
 
         subsearch.addParameter(new ParameterDefinition(sachem + "query", xsdString, null));
         subsearch.addParameter(new ParameterDefinition(sachem + "searchMode", config.getIriClass("search_mode"),
@@ -534,7 +539,7 @@ public abstract class Sachem
 
         /* sachem:similarCompoundSearch */
         ProcedureDefinition simcmpsearch = new ProcedureDefinition(sachem + "similarCompoundSearch",
-                new Function(schema, "similarity_search_all"));
+                new Function(schema, "similarity_scan_all"));
 
         simcmpsearch.addParameter(new ParameterDefinition(sachem + "query", xsdString, null));
         simcmpsearch.addParameter(
