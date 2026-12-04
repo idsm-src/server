@@ -107,6 +107,7 @@ public abstract class Sachem
                     {
                         put(new Iri(sachem + "substructureSearch"), "SUBSTRUCTURE");
                         put(new Iri(sachem + "exactSearch"), "EXACT");
+                        put(new Iri(sachem + "smartsSearch"), "SMARTS");
                     }
                 }));
 
@@ -165,6 +166,7 @@ public abstract class Sachem
                     {
                         put(new Iri(sachem + "ignoreTautomers"), "IGNORE");
                         put(new Iri(sachem + "inchiTautomers"), "INCHI");
+                        put(new Iri(sachem + "inchiTautomersAllHydrogens"), "INCHI_ALL_HYDROGENS");
                     }
                 }));
     }
